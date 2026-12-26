@@ -633,7 +633,7 @@ admins can clear suppressions in the provider's dashboard or via their API.
 If you only listen to webhooks you can't see those clearances and your
 local table drifts out of date.
 
-`postmaster:sync` pulls each configured provider's current suppression list
+`postmaster:sync` pulls each provider's current suppression list
 and reconciles it with our local table. New provider suppressions land
 here, and addresses the provider no longer holds are cleared locally
 (unless they're **manual** suppressions, which are operator decisions and
@@ -641,20 +641,23 @@ never auto-cleared). It runs daily at 04:00 once persistence is on, and
 can be invoked by hand:
 
 ```bash
-php artisan postmaster:sync                    # all configured providers
+php artisan postmaster:sync                    # every provider that's set up
 php artisan postmaster:sync --provider=sendgrid
 php artisan postmaster:sync --dry-run          # report without writing
 ```
 
-Configure an API key and any required SDK for each provider. Providers with
-missing credentials, channel configuration, or required SDKs are skipped:
+Configure an API key and any required SDK for each provider you use. The
+command leaves out providers that aren't set up, unless your app sends through
+one: then it tells you what's missing. "Sends through" means your default
+mailer, or any mailer that sent mail in the last 30 days. Pass `--provider` to
+see why a particular provider is skipped.
 
 | Provider | SDK | Config key |
 |---|---|---|
 | SendGrid | `composer require sendgrid/sendgrid` | `POSTMASTER_SENDGRID_API_KEY` (or `SENDGRID_API_KEY`) |
 | Postmark | `composer require wildbit/postmark-php` | `POSTMASTER_POSTMARK_SERVER_TOKEN` (or `POSTMARK_TOKEN`) |
 | Mailgun  | `composer require mailgun/mailgun-php` | `POSTMASTER_MAILGUN_API_KEY` (or `MAILGUN_SECRET`) + `POSTMASTER_MAILGUN_DOMAIN` |
-| Amazon SES | `composer require aws/aws-sdk-php` | Uses the standard AWS credential chain |
+| Amazon SES | `composer require aws/aws-sdk-php` | Uses the standard AWS credential chain. Syncs only when your app sends through SES, since the AWS SDK may be there just for S3; pass `--provider=ses` to sync it anyway |
 | Helo | `composer require stechstudio/laravel-helo-email` | `HELO_API_KEY`, `HELO_CHANNEL_ID`, and `HELO_MAIL_TYPE` (defaults to `transactional`) |
 | MailerSend | — | `POSTMASTER_MAILERSEND_API_KEY` (or `MAILERSEND_API_KEY`), and optionally `POSTMASTER_MAILERSEND_DOMAIN_ID` |
 | PostShiba | — | `POSTMASTER_POSTSHIBA_API_KEY` (a Full access key) + `POSTMASTER_POSTSHIBA_TEAM_ID` |

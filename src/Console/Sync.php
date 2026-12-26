@@ -14,18 +14,28 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * Reconciles every configured provider's suppression list with the
- * package's local email_addresses table.
+ * Reconciles each provider's suppression list with the package's local
+ * email_addresses table.
  *
- * Each provider's SDK is a soft dependency: when it isn't installed, the
- * sync for that provider is skipped with a hint. Manual suppressions in
- * the local table (reason = 'manual') are never auto-cleared — operators'
- * decisions stand even when the provider's list disagrees.
+ * The config lists every provider the package supports, so a plain run only
+ * mentions the ones that matter: those ready to sync, plus any the app sends
+ * through that can't. --provider always syncs, or says why not.
+ *
+ * Manual suppressions in the local table (reason = 'manual') are never
+ * auto-cleared — operators' decisions stand even when the provider's list
+ * disagrees.
  *
  * Scheduled daily at 04:00 by the package; can be run by hand any time.
  */
 class Sync extends Command
 {
+    /**
+     * Providers whose sync always looks ready, because it needs only an SDK
+     * that apps install for other reasons (S3, for SES). A plain run syncs
+     * these only when the app sends through them.
+     */
+    protected const array SYNC_ONLY_WHEN_SENDING = ['ses'];
+
     protected $signature = 'postmaster:sync
                             {--provider= : Sync only one provider (sendgrid, postmark, mailgun, ses, resend, helo, mailersend, postshiba)}
                             {--dry-run   : Report what would change without writing anything}';
@@ -45,10 +55,12 @@ class Sync extends Command
             return self::FAILURE;
         }
 
-        $providers = $only !== null ? [$only] : $configured;
+        $providers = $only !== null
+            ? [$only]
+            : $this->relevantProviders($postmaster, $configured, $postmaster->configuration()->sendingProviders());
 
         if ($providers === []) {
-            $this->components->warn('No providers configured for sync.');
+            $this->components->warn('No providers are set up to sync. Run with --provider=<name> to see what one needs.');
 
             return self::SUCCESS;
         }
@@ -63,18 +75,38 @@ class Sync extends Command
         return $successful ? self::SUCCESS : self::FAILURE;
     }
 
+    /**
+     * The providers a plain run covers: those ready to sync, and those the
+     * app sends through whether they're ready or not.
+     *
+     * @param  list<string> $configured
+     * @param  list<string> $sending
+     * @return list<string>
+     */
+    protected function relevantProviders(Postmaster $postmaster, array $configured, array $sending): array
+    {
+        return array_values(array_filter($configured, fn (string $provider) => in_array($provider, $sending, true)
+            || (! in_array($provider, self::SYNC_ONLY_WHEN_SENDING, true) && $postmaster->sync($provider)?->isAvailable())));
+    }
+
     protected function syncProvider(Postmaster $postmaster, string $provider, bool $dryRun): bool
     {
         $sync = $postmaster->sync($provider);
 
+        if (! $sync?->isAvailable() && ! $postmaster->setup($provider)->supportsSuppressionSync()) {
+            $this->components->twoColumnDetail($provider, '<fg=gray>no suppression list API, nothing to sync</>');
+
+            return true;
+        }
+
         if ($sync === null) {
-            $this->components->twoColumnDetail($provider, '<fg=gray>no sync class</>');
+            $this->components->twoColumnDetail($provider, '<fg=yellow>no sync class in config/postmaster.php — skipped</>');
 
             return true;
         }
 
         if (! $sync->isAvailable()) {
-            $this->components->twoColumnDetail($provider, '<fg=gray>API credentials, scope, or optional SDK not configured — skipped</>');
+            $this->components->twoColumnDetail($provider, '<fg=yellow>API credentials, scope, or optional SDK not configured — skipped</>');
 
             return true;
         }

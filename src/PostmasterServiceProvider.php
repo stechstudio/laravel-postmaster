@@ -232,9 +232,9 @@ class PostmasterServiceProvider extends ServiceProvider
                     ->command('postmaster:prune')
                     ->dailyAt(self::PRUNE_AT);
 
-                // One hour after pruning, mirror each configured provider's
-                // suppression list. The command skips providers whose SDK
-                // isn't installed or whose API key isn't configured.
+                // One hour after pruning, mirror each provider's
+                // suppression list. The command skips providers that aren't
+                // set up to sync.
                 $this->app->make(Schedule::class)
                     ->command('postmaster:sync')
                     ->dailyAt(self::SYNC_AT);

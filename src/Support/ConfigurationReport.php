@@ -69,6 +69,28 @@ class ConfigurationReport
         return null;
     }
 
+    /**
+     * The config keys of the providers mail really goes through: those behind
+     * the default mailer (or each mailer in its chain) and any mailer that sent
+     * mail in the last 30 days. Unlike mailers(), a key alone doesn't count:
+     * Laravel's stock ses mailer shares its AWS key with S3.
+     *
+     * @return list<string>
+     */
+    public function sendingProviders(): array
+    {
+        $usage   = $this->recentUsage();
+        $mailers = $usage->pluck('mailer')->push((string) config('mail.default'))
+            ->flatMap(fn (string $name) => $this->members($name));
+
+        return $mailers->map(fn (string $name) => $this->postmaster->detectProvider($name)[0])
+            ->merge($usage->pluck('provider')->filter()->map(fn (string $provider) => strtolower($provider)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     /** Whether recent mail was sent before Postmaster started recording each message's mailer. */
     public function hasSendsWithoutMailer(): bool
     {
